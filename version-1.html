@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Globo con las manos</title>
+<meta name="description" content="Gira y acerca un globo terráqueo 3D con tus manos usando la cámara. También funciona con el dedo o el mouse.">
+<meta name="claude:search" content="Globo terráqueo en 3D que se controla con las manos frente a la cámara. Pellizca y arrastra para girarlo, o usa las dos manos para acercar y alejar. Marca Baños de Agua Santa, en Ecuador. También funciona con el dedo o el mouse.">
+<meta name="theme-color" content="#070a14">
+<meta property="og:title" content="Globo en tus manos · AND Producciones">
+<meta property="og:description" content="Gira y acerca la Tierra en 3D con tus manos.">
+<meta property="og:type" content="website">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><circle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%231565c0%22/><path d=%22M8 8q8-4 10 2t-5 7q1 6-3 9q-1-7-5-9q-2-5 3-9z%22 fill=%22%2343a047%22/></svg>">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#070a14;color:#f2f2f2;font:15px/1.4 system-ui,sans-serif;overflow-x:hidden}
+main{max-width:960px;margin:auto;padding:10px;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;gap:8px}
+h1{font-size:19px;margin:0}
+#stage{position:relative;flex:1 1 0;min-height:420px;overflow:hidden;border-radius:14px;background:radial-gradient(circle at 50% 45%,#16213f,#05070f 75%);touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#stage:active{cursor:grabbing}
+#stage video,#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#v{object-fit:cover;transform:scaleX(-1);visibility:hidden}
+#stage.live #v{visibility:visible}
+#ov{pointer-events:none}
+#tag{position:absolute;left:0;top:0;pointer-events:none;white-space:nowrap;background:#000c;border:1px solid #ffd45c;border-radius:8px;padding:3px 8px;font-weight:700;font-size:13px}
+#wm{position:absolute;left:12px;bottom:10px;font-weight:700;opacity:.85;text-shadow:0 1px 3px #000;pointer-events:none}
+#hud{position:absolute;right:10px;top:10px;font-size:12px;background:#000a;border-radius:6px;padding:4px 8px;pointer-events:none}
+#hud:empty{display:none}
+#bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:600 15px system-ui,sans-serif;padding:11px 16px;border:0;border-radius:10px;background:#262d44;color:#f2f2f2;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+#start{background:#ffd45c;color:#111}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #ffd45c;outline-offset:2px}
+label{display:flex;align-items:center;gap:6px;font-weight:600}
+input[type=range]{width:110px}
+p{margin:0;color:#b9c0d4}
+footer{font-size:12px;color:#9aa3bb;overflow-wrap:anywhere}
+a{color:#ffd45c}
+</style></head><body><main>
+<h1>Globo en tus manos</h1>
+<div id="stage" role="img" aria-label="Globo terráqueo en 3D que marca Baños de Agua Santa, Ecuador">
+<video id="v" playsinline muted></video>
+<canvas id="gl"></canvas>
+<canvas id="ov"></canvas>
+<div id="tag" hidden>Baños de Agua Santa</div>
+<div id="hud"></div>
+<div id="wm">AND Producciones</div>
+</div>
+<div id="bar">
+<button id="start">Activar cámara</button>
+<button id="reset">Reiniciar</button>
+<label>Pellizco <input id="sens" type="range" min="0.18" max="0.45" step="0.01" value="0.3" aria-label="Sensibilidad del pellizco"></label>
+</div>
+<p id="msg" role="status">Con la cámara: pellizca (pulgar e índice) y arrastra para girar; pellizca con las dos manos y sepáralas o júntalas para acercar o alejar; desliza la mano abierta para darle impulso. Sin cámara: arrastra con el dedo o el mouse; zoom con la rueda o dos dedos.</p>
+<footer>Idea inspirada en un <a href="https://www.instagram.com/reel/DgeOqvHK7aJ/" target="_blank" rel="noopener">reel de @chrisoh.zip</a>. Seguimiento de manos: MediaPipe Hands (Google). Textura: NASA Blue Marble, vía <a href="https://github.com/vasturiano/three-globe" target="_blank" rel="noopener">three-globe</a>. El video se procesa en tu dispositivo.</footer>
+</main>
+<script src="mp/hands.js"></script>
+<script type="module">
+import * as THREE from './three.module.min.js';
+const $=i=>document.getElementById(i),stage=$('stage'),v=$('v'),ov=$('ov'),x=ov.getContext('2d'),tag=$('tag'),msg=$('msg'),btn=$('start');
+const LAT=-1.3964,LON=-78.4247,rad=Math.PI/180;
+const HOME={yaw:-Math.PI/2-LON*rad,pitch:LAT*rad,zoom:1};
+const view={...HOME},vel={yaw:0,pitch:0};
+const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+let W=1,H=1,base=1,renderer,scene,camera,globe,pin;
+
+// ---------- escena 3D ----------
+function latLon(lat,lon,r){const phi=(lon+180)*rad,t=lat*rad;return new THREE.Vector3(-Math.cos(phi)*Math.cos(t)*r,Math.sin(t)*r,Math.sin(phi)*Math.cos(t)*r)}
+try{
+ renderer=new THREE.WebGLRenderer({canvas:$('gl'),alpha:true,antialias:true});
+ scene=new THREE.Scene();camera=new THREE.PerspectiveCamera(40,1,.1,20);camera.position.z=4;
+ scene.add(new THREE.AmbientLight(0xffffff,2.4));
+ const sun=new THREE.DirectionalLight(0xffffff,1.3);sun.position.set(-2,1.5,3);scene.add(sun);
+ globe=new THREE.Group();scene.add(globe);
+ const mat=new THREE.MeshLambertMaterial({color:0x1b4f8a});
+ globe.add(new THREE.Mesh(new THREE.SphereGeometry(1,96,64),mat));
+ new THREE.TextureLoader().load('tierra.jpg',t=>{t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=renderer.capabilities.getMaxAnisotropy();mat.map=t;mat.color.set(0xffffff);mat.needsUpdate=true;stage.dataset.textura='ok'},undefined,()=>{msg.textContent='No se pudo cargar la textura de la Tierra. Recarga la página.'});
+ // halo atmosférico
+ scene.add(new THREE.Mesh(new THREE.SphereGeometry(1.08,64,48),new THREE.ShaderMaterial({side:THREE.BackSide,transparent:true,depthWrite:false,
+  vertexShader:'varying vec3 n;void main(){n=normalize(normalMatrix*normal);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+  fragmentShader:'varying vec3 n;void main(){float a=clamp(-n.z/.38,0.,1.);gl_FragColor=vec4(.35,.65,1.,a*a*.75);}'})));
+ pin=new THREE.Mesh(new THREE.SphereGeometry(.014,16,12),new THREE.MeshBasicMaterial({color:0xff3b30}));
+ pin.position.copy(latLon(LAT,LON,1.008));globe.add(pin);
+}catch(e){renderer=null;msg.textContent='Este navegador no puede mostrar gráficos 3D (WebGL). Prueba con Chrome o Safari actualizados.'}
+
+function resize(){
+ W=stage.clientWidth;H=stage.clientHeight;const d=Math.min(devicePixelRatio||1,2);
+ ov.width=W*d;ov.height=H*d;x.setTransform(d,0,0,d,0,0);
+ if(!renderer)return;
+ renderer.setPixelRatio(d);renderer.setSize(W,H,false);camera.aspect=W/H;
+ base=Math.min(1,W/H*1.28);
+}
+new ResizeObserver(resize).observe(stage);resize();
+
+// ---------- movimiento ----------
+// radio aproximado del globo en píxeles: así la superficie sigue al dedo
+const radius=()=>H/2/(4*Math.tan(20*rad))*base*view.zoom;
+function turn(dx,dy){view.yaw+=dx;view.pitch=clamp(view.pitch+dy,-1.45,1.45)}
+let lastMove=0;
+function drag(dx,dy){
+ const now=performance.now(),dt=clamp((now-lastMove)/1000,1/120,.3);lastMove=now;
+ const a=dx/radius(),b=dy/radius();turn(a,b);
+ vel.yaw=vel.yaw*.5+clamp(a/dt,-8,8)*.5;vel.pitch=vel.pitch*.5+clamp(b/dt,-8,8)*.5;
+}
+function hold(){vel.yaw=vel.pitch=0;lastMove=performance.now()}
+function release(max=120){if(performance.now()-lastMove>max)vel.yaw=vel.pitch=0}
+const zoom=k=>{if(isFinite(k)&&k>0)view.zoom=clamp(view.zoom*k,.5,6)};
+function reset(){Object.assign(view,HOME);vel.yaw=vel.pitch=0}
+
+// ---------- dedo / mouse ----------
+const pts=new Map();
+const at=e=>{const r=stage.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}};
+stage.onpointerdown=e=>{if(e.button>0)return;stage.setPointerCapture(e.pointerId);pts.set(e.pointerId,at(e));hold()};
+stage.onpointermove=e=>{
+ const old=pts.get(e.pointerId);if(!old)return;const p=at(e);
+ if(pts.size===1)drag(p.x-old.x,p.y-old.y);
+ else if(pts.size===2){const o=[...pts].find(([id])=>id!==e.pointerId)[1];const d0=dist(old,o);if(d0>10)zoom(dist(p,o)/d0)}
+ pts.set(e.pointerId,p);
+};
+stage.onpointerup=stage.onpointercancel=stage.onlostpointercapture=e=>{if(!pts.delete(e.pointerId))return;if(!pts.size)release();else hold()};
+stage.addEventListener('wheel',e=>{e.preventDefault();zoom(Math.exp(-e.deltaY*(e.deltaMode?.05:.0015)))},{passive:false});
+
+// ---------- manos ----------
+let hands=[],tracks=[],mode='',ref=null,swipeAfter=0;
+// el video llena el escenario recortando lo que sobra (igual que object-fit:cover)
+function fit(){const vw=v.videoWidth||W,vh=v.videoHeight||H,k=Math.max(W/vw,H/vh);return{w:vw*k,h:vh*k,x:(W-vw*k)/2,y:(H-vh*k)/2}}
+const isOpen=h=>[[8,6],[12,10],[16,14],[20,18]].every(([tip,pip])=>dist(h[tip],h[0])>dist(h[pip],h[0])*1.15);
+function results(r,now=performance.now()){
+ const f=fit();
+ // coordenadas en espejo, como se ve el video
+ hands=(r.multiHandLandmarks||[]).slice(0,2).map(h=>h.map(p=>({x:W-(f.x+p.x*f.w),y:f.y+p.y*f.h})));
+ const free=tracks.slice();
+ tracks=hands.map(h=>{
+  const mid={x:(h[4].x+h[8].x)/2,y:(h[4].y+h[8].y)/2},size=dist(h[0],h[9])||1;
+  // se empareja cada mano con la más cercana del cuadro anterior
+  let i=-1,best=Math.min(W,H)*.45;free.forEach((t,j)=>{const d=dist(t.palm,h[9]);if(d<best){best=d;i=j}});
+  const old=i<0?null:free.splice(i,1)[0],th=+$('sens').value;
+  const on=dist(h[4],h[8])<size*(old&&old.on?th+.13:th);
+  const p=old&&old.on&&on?{x:old.p.x*.4+mid.x*.6,y:old.p.y*.4+mid.y*.6}:mid;
+  const trail=old&&!on&&isOpen(h)?old.trail.filter(q=>now-q.t<220):[];
+  if(!on&&isOpen(h))trail.push({t:now,x:h[9].x,y:h[9].y});
+  return{p,on,trail,palm:h[9]};
+ });
+ const pinched=tracks.filter(t=>t.on);
+ const next=pinched.length===2?'zoom':pinched.length===1?'girar':'';
+ if(next==='girar'){
+  const t=pinched[0];
+  // si cambia el modo o la mano, se toma nueva referencia para no dar saltos
+  if(mode!=='girar'||dist(ref,t.p)>Math.min(W,H)*.45)hold();else drag(t.p.x-ref.x,t.p.y-ref.y);
+  ref=t.p;
+ }else if(next==='zoom'){
+  const d=dist(pinched[0].p,pinched[1].p);
+  if(mode==='zoom'&&ref>20)zoom(d/ref);else hold();
+  ref=d;
+ }else{
+  if(mode==='girar')release(400); // con cámara lenta llegan pocos cuadros
+  const t=tracks.length===1&&tracks[0];
+  if(t&&now>swipeAfter&&t.trail.length>2){
+   const a=t.trail[0],b=t.trail[t.trail.length-1],dx=b.x-a.x,dt=(b.t-a.t)/1000;
+   if(dt>.06&&Math.abs(dx)>W*.2&&Math.abs(dx)>Math.abs(b.y-a.y)*2){vel.yaw=Math.sign(dx)*4.5;vel.pitch=0;swipeAfter=now+700;t.trail=[]}
+  }
+ }
+ if(next)swipeAfter=Math.max(swipeAfter,now+400);
+ mode=next;
+}
+function drawHands(){
+ x.clearRect(0,0,W,H);
+ for(const h of hands){
+  x.strokeStyle='#ffffff99';x.lineWidth=2;
+  for(const [a,b] of window.HAND_CONNECTIONS||[]){x.beginPath();x.moveTo(h[a].x,h[a].y);x.lineTo(h[b].x,h[b].y);x.stroke()}
+  x.fillStyle='#7dff5a';for(const p of h){x.beginPath();x.arc(p.x,p.y,3,0,7);x.fill()}
+ }
+ for(const t of tracks)if(t.on){x.strokeStyle='#ffd45c';x.lineWidth=4;x.beginPath();x.arc(t.p.x,t.p.y,16,0,7);x.stroke()}
+ if(tracks.length===2&&mode==='zoom'){x.setLineDash([6,6]);x.beginPath();x.moveTo(tracks[0].p.x,tracks[0].p.y);x.lineTo(tracks[1].p.x,tracks[1].p.y);x.stroke();x.setLineDash([])}
+}
+
+// ---------- cuadro a cuadro ----------
+let last=performance.now();
+const wp=new THREE.Vector3(),toCam=new THREE.Vector3();
+function frame(now){
+ const dt=Math.min(.05,(now-last)/1000);last=now;
+ if(!pts.size&&!mode){
+  turn(vel.yaw*dt,vel.pitch*dt);const k=Math.exp(-2.2*dt);vel.yaw*=k;vel.pitch*=k;
+ }
+ if(renderer){
+  globe.rotation.set(view.pitch,view.yaw,0);pin.scale.setScalar(1/(view.zoom*Math.max(base,.5))); // el punto no crece con el zoom
+  camera.zoom=base*view.zoom;camera.updateProjectionMatrix();
+  renderer.render(scene,camera);
+  pin.getWorldPosition(wp);
+  const front=wp.dot(toCam.copy(camera.position).sub(wp))>.05;
+  wp.project(camera);const px=(wp.x+1)/2*W,py=(1-wp.y)/2*H;
+  const show=front&&px>0&&px<W&&py>0&&py<H;tag.hidden=!show;
+  if(show){const tw=tag.offsetWidth;tag.style.transform=`translate(${clamp(px-tw/2,4,W-tw-4)}px,${py-38<4?py+12:py-38}px)`}
+ }
+ drawHands();
+ $('hud').textContent=live?`manos ${hands.length}${mode?' · '+mode:''}`:'';
+ requestAnimationFrame(frame);
+}
+
+// ---------- cámara ----------
+let live=false,stream=null,tracker=null;
+function off(){
+ live=false;stream&&stream.getTracks().forEach(t=>t.stop());stream=null;v.srcObject=null;stage.classList.remove('live');
+ hands=[];tracks=[];mode='';btn.textContent='Activar cámara';
+}
+// privacidad: la cámara se apaga al ocultar o cerrar la página
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream){off();msg.textContent='Cámara apagada porque saliste de la página. Toca «Activar cámara» para seguir.'}});
+addEventListener('pagehide',()=>{if(stream)off()});
+btn.onclick=async()=>{
+ if(live){off();msg.textContent='Cámara apagada. Puedes girar el globo con el dedo o el mouse.';return}
+ btn.disabled=true;msg.textContent='Cargando el seguimiento de manos…';
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'}});if(document.hidden)throw 0;
+  stream.getVideoTracks()[0].onended=()=>{off();msg.textContent='Se perdió la cámara. Revisa el permiso y vuelve a activarla.'};
+  v.srcObject=stream;await v.play();live=true;stage.classList.add('live');
+ }catch(e){off();msg.textContent='La cámara no está disponible aquí. Si la acabas de permitir, recarga y vuelve a tocar el botón. Si estás en la app de Claude, abre el enlace en Chrome o Safari.';btn.disabled=false;return}
+ try{
+  if(!tracker){
+   const h=new Hands({locateFile:f=>new URL('mp/'+f,document.baseURI).href});
+   h.setOptions({maxNumHands:2,modelComplexity:/Mobi/.test(navigator.userAgent)?0:1,minDetectionConfidence:.6,minTrackingConfidence:.5});
+   h.onResults(r=>{if(live)results(r)});await h.initialize();tracker=h;
+  }
+  if(!live){btn.disabled=false;return} // se apagó mientras cargaba
+  btn.disabled=false;btn.textContent='Apagar cámara';msg.textContent='Cámara encendida. Muestra tus manos: pellizca y arrastra para girar; con dos pellizcos, separa o junta las manos.';
+  const mine=stream;
+  (async function loop(){if(stream!==mine)return;try{if(v.readyState>1)await tracker.send({image:v})}catch(e){if(stream!==mine)return;off();msg.textContent='Falló el seguimiento de manos. Recarga la página.';return}requestAnimationFrame(loop)})();
+ }catch(e){off();btn.disabled=false;msg.textContent='No se pudo cargar el seguimiento de manos. Revisa tu conexión y recarga.'}
+};
+$('reset').onclick=reset;
+// gancho para pruebas, solo en local
+if(['localhost','127.0.0.1'].includes(location.hostname))window.globo={results,reset,view,vel,project:(lat,lon)=>{globe.updateMatrixWorld();const p=latLon(lat,lon,1).applyMatrix4(globe.matrixWorld).project(camera);return{x:(p.x+1)/2*W,y:(1-p.y)/2*H}},get size(){return{W,H}},get mode(){return mode}};
+requestAnimationFrame(frame);
+</script></body></html>

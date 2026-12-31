@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tiles.openfreemap.org; connect-src 'self' data: blob: https://tiles.openfreemap.org; worker-src blob:; media-src blob: mediastream:; base-uri 'none'; form-action 'none'">
+<title>Globo en tus manos: del planeta a tu calle</title>
+<meta name="description" content="Viaja con tus manos desde el planeta entero hasta las calles de cualquier ciudad. También funciona con el dedo o el mouse.">
+<meta name="theme-color" content="#070a14">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22><circle cx=%2216%22 cy=%2216%22 r=%2214%22 fill=%22%231565c0%22/><path d=%22M8 8q8-4 10 2t-5 7q1 6-3 9q-1-7-5-9q-2-5 3-9z%22 fill=%22%2343a047%22/></svg>">
+<link rel="stylesheet" href="maplibre/maplibre-gl.css">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#070a14;color:#f2f2f2;font:15px/1.4 system-ui,sans-serif;overflow-x:hidden}
+main{max-width:1200px;margin:auto;padding:10px;min-height:100vh;min-height:100dvh;display:flex;flex-direction:column;gap:8px}
+h1{font-size:19px;margin:0}
+#stage{position:relative;flex:1 1 0;min-height:440px;overflow:hidden;border-radius:14px;background:radial-gradient(circle at 50% 45%,#16213f,#05070f 75%)}
+#map,#ov{position:absolute;inset:0;width:100%;height:100%}
+#map{background:transparent}
+#ov{pointer-events:none;z-index:3}
+#v{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);visibility:hidden}
+#stage.live #v{visibility:visible}
+/* cerca del suelo el mapa tapa la cámara: pasa a una ventanita */
+#stage.live.cerca #v{inset:auto 10px 34px auto;width:clamp(110px,18%,200px);height:auto;aspect-ratio:4/3;border-radius:10px;border:2px solid #ffd45c;z-index:2}
+#hud{position:absolute;left:10px;top:10px;z-index:4;font-size:13px;font-weight:600;background:#000b;border-radius:8px;padding:4px 10px;pointer-events:none}
+#wm{position:absolute;left:12px;bottom:10px;z-index:4;font-weight:700;text-shadow:0 1px 3px #000,0 0 6px #000;pointer-events:none}
+.tag{background:#000c;border:1px solid #ffd45c;border-radius:8px;padding:3px 8px;font-weight:700;font-size:13px;color:#fff;white-space:nowrap;pointer-events:none}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button{font:600 15px system-ui,sans-serif;padding:11px 16px;border:0;border-radius:10px;background:#262d44;color:#f2f2f2;cursor:pointer}
+.maplibregl-ctrl button{padding:0;border-radius:0;background-color:transparent}
+button:disabled{opacity:.6;cursor:wait}
+#start,[aria-pressed=true]{background:#ffd45c;color:#111}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid #ffd45c;outline-offset:2px}
+label{display:flex;align-items:center;gap:6px;font-weight:600}
+input[type=range]{width:110px}
+p{margin:0;color:#b9c0d4}
+footer{font-size:12px;color:#9aa3bb;overflow-wrap:anywhere}
+footer a{color:#ffd45c}
+</style></head><body><main>
+<h1>Globo en tus manos: del planeta a tu calle</h1>
+<div id="stage">
+<video id="v" playsinline muted></video>
+<div id="map" aria-label="Mapa del mundo que se acerca hasta las calles"></div>
+<canvas id="ov"></canvas>
+<div id="hud"></div>
+<div id="wm">AND Producciones</div>
+</div>
+<div class="bar">
+<button id="start">Activar cámara</button>
+<button data-ir="planeta">Planeta</button>
+<button data-ir="ecuador">Ecuador</button>
+<button data-ir="quito">Quito</button>
+<button data-ir="banos">Baños</button>
+<button id="tres" aria-pressed="false">Edificios 3D</button>
+<label>Pellizco <input id="sens" type="range" min="0.18" max="0.45" step="0.01" value="0.3" aria-label="Sensibilidad del pellizco"></label>
+</div>
+<p id="msg" role="status">Con la cámara: pellizca y arrastra para moverte; pellizca con las dos manos y sepáralas para bajar hasta las calles, o júntalas para subir. Sin cámara: arrastra y usa la rueda del mouse.</p>
+<footer>Idea inspirada en un <a href="https://www.instagram.com/reel/DgeOqvHK7aJ/" target="_blank" rel="noopener">reel de @chrisoh.zip</a>. Seguimiento de manos: MediaPipe Hands (Google). Foto de la Tierra: NASA Blue Marble, vía three-globe. Mapa: MapLibre, <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a>, © OpenMapTiles y datos de <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>. El video no sale de tu equipo; las calles se descargan de OpenFreeMap, así que necesitan internet.</footer>
+</main>
+<script src="mp/hands.js"></script>
+<script src="maplibre/maplibre-gl.js"></script>
+<script src="app.js?v=3"></script>
+</body></html>
